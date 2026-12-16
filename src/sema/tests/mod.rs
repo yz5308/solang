@@ -655,3 +655,33 @@ fn get_import_path() {
         assert_eq!(Some(&(None, examples.clone())), import_path);
     }
 }
+
+#[test]
+fn solana_call_args_deterministic_diagnostics() {
+    // Regression test for issue #2056: `parse_call_args` iterated over a
+    // `HashMap`, whose iteration order is randomized per run. Because the Solana
+    // branches return on the first offending call argument, the input
+    // `{value, gas}` sometimes reported both errors and sometimes only `gas`.
+    // Both errors must always be reported for the same input.
+    let src = r#"
+        contract C {
+            function f(address a) public {
+                (bool ok, ) = a.call{value: 1, gas: 2}("");
+                ok;
+            }
+        }
+    "#;
+
+    let mut cache = FileResolver::default();
+    cache.set_file_contents("test.sol", src.to_string());
+
+    let ns = parse_and_resolve(OsStr::new("test.sol"), &mut cache, Target::Solana);
+
+    assert_eq!(ns.diagnostics.count_errors(), 2);
+    assert!(ns.diagnostics.contains_message(
+        "Solana Cross Program Invocation (CPI) cannot transfer native value. See https://solang.readthedocs.io/en/latest/language/functions.html#value_transfer"
+    ));
+    assert!(ns
+        .diagnostics
+        .contains_message("'gas' not permitted for external calls or constructors on Solana"));
+}

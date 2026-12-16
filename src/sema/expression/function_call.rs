@@ -1972,7 +1972,14 @@ pub(super) fn parse_call_args(
 
     let mut res = CallArgs::default();
 
-    for arg in args.values() {
+    // Iterate the arguments in source order rather than over `args.values()`.
+    // A `HashMap` has a nondeterministic iteration order, and because the
+    // target-specific branches below bail out with `return Err(())` on the
+    // first offending argument, that order decided which (and how many)
+    // diagnostics were emitted for the same input (e.g. `{value, gas}` on
+    // Solana sometimes reported both errors, sometimes only `gas`). `args`
+    // above is still used for duplicate detection. Fixes #2056.
+    for arg in call_args {
         match arg.name.name.as_str() {
             "value" => {
                 if ns.target == Target::Solana {
